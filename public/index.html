@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>🎤 친구들이랑 채팅</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nanum+Gothic:wght@400;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════
+       로비 화면 (이름 입력 + 방 만들기/참여)
+  ═══════════════════════════════════════════ -->
+  <div id="lobby" class="screen">
+    <div class="lobby-wrap">
+      <div class="lobby-hero">
+        <div class="logo-bubble">🎤</div>
+        <h1>친구들이랑<br>채팅!</h1>
+        <p class="subtitle">목소리로 대화하고 문자도 보내요</p>
+      </div>
+
+      <div class="card">
+        <label class="field-label">내 이름</label>
+        <div class="emoji-name-row">
+          <button class="emoji-pick" id="emoji-btn" title="이모지 선택">😊</button>
+          <input type="text" id="user-name" placeholder="이름을 입력하세요" maxlength="10" />
+        </div>
+        <div class="emoji-picker" id="emoji-picker">
+          😊 😄 🥳 😎 🤩 🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🦁 🐸 🦋 🌸 ⭐ 🌈
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="field-label">방 참여하기</label>
+        <div class="join-row">
+          <input type="text" id="room-code-input" placeholder="방 코드 (예: ABC-1234)" maxlength="8"
+            oninput="this.value=this.value.toUpperCase()" />
+          <button class="btn btn-join" onclick="joinRoom()">입장</button>
+        </div>
+      </div>
+
+      <div class="divider"><span>또는</span></div>
+
+      <div class="card">
+        <label class="field-label">새 방 만들기</label>
+        <input type="text" id="room-name-input" placeholder="방 이름 (예: 우리 모둠)" maxlength="20" />
+        <button class="btn btn-create" onclick="createRoom()">방 만들기 🏠</button>
+      </div>
+
+      <div id="lobby-error" class="error-msg" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       채팅 화면
+  ═══════════════════════════════════════════ -->
+  <div id="chat-screen" class="screen" style="display:none">
+
+    <!-- 사이드바 (참여자 목록) -->
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="room-info">
+          <span class="room-emoji">🏠</span>
+          <div>
+            <div class="room-title" id="room-title">방 이름</div>
+            <div class="room-code-badge" id="room-code-badge">코드: ----</div>
+          </div>
+        </div>
+        <button class="copy-btn" id="copy-btn" onclick="copyCode()" title="코드 복사">📋</button>
+      </div>
+
+      <div class="participants-label">참여 중</div>
+      <div class="participants-list" id="participants-list"></div>
+
+      <div class="my-controls">
+        <div class="my-info" id="my-info">
+          <span class="my-emoji" id="my-emoji-display">😊</span>
+          <span class="my-name" id="my-name-display">나</span>
+        </div>
+        <div class="ctrl-btns">
+          <button class="ctrl" id="mic-ctrl" onclick="toggleMic()" title="마이크">🎤</button>
+          <button class="ctrl" id="spk-ctrl" onclick="toggleSpk()" title="스피커">🔊</button>
+          <button class="ctrl leave-btn" onclick="leaveRoom()" title="나가기">🚪</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 메인 채팅 -->
+    <div class="chat-main">
+      <div class="chat-topbar">
+        <button class="menu-btn" id="menu-btn" onclick="toggleSidebar()">☰</button>
+        <span class="topbar-title">💬 채팅</span>
+        <span class="conn-badge" id="conn-badge">● 연결 중...</span>
+      </div>
+
+      <div class="messages" id="messages"></div>
+
+      <div class="input-bar">
+        <button class="mic-fab" id="mic-fab" onclick="toggleMic()" title="말하기">🎤</button>
+        <input type="text" id="msg-input" placeholder="메시지 입력..." maxlength="200"
+          onkeydown="if(event.key==='Enter')sendChat()" />
+        <button class="send-btn" onclick="sendChat()">➤</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
