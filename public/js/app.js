@@ -11,17 +11,30 @@ let myRoomId = null;  // 현재 방 코드
 let micMuted = false; // 마이크 음소거 여부
 let spkMuted = false; // 스피커 음소거 여부
 let selectedEmoji = '😊'; // 선택한 이모지
+let audioUnlocked = false; // iOS 오디오 잠금 해제 여부
 
 // socketId → RTCPeerConnection 매핑
 const peers = {};
 // socketId → { name, emoji, color } 매핑
 const userMap = {};
 
-// ICE 서버 목록 (STUN: NAT 뒤에서도 연결 가능하게 해줌)
+// ICE 서버 목록
+// STUN: NAT 뒤에서 연결, TURN: 모바일 네트워크 등 직접 연결 불가 시 중계
 const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    { urls: 'stun:stun1.l.google.com:19302' },
+    // 모바일 네트워크에서 P2P가 막힌 경우를 위한 공개 TURN 서버
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ]
 };
 
@@ -50,7 +63,35 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!btn.contains(ev.target) && !picker.contains(ev.target))
       picker.classList.remove('open');
   });
+
 });
+
+// ── iOS/모바일 오디오 잠금 해제 ──────────────
+// iOS Safari는 사용자 제스처(버튼 클릭) 없이 오디오 재생 불가
+// 방 만들기/입장 버튼 클릭 시점에 한 번 호출해서 잠금 해제
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+
+  // 무음 오디오 재생으로 iOS 오디오 잠금 해제
+  const silentAudio = new Audio();
+  silentAudio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+  silentAudio.play().catch(() => {});
+
+  // Web Audio API 컨텍스트도 해제 (일부 iOS 버전 필요)
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (AudioContext) {
+    try {
+      const ctx = new AudioContext();
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      ctx.resume().catch(() => {});
+    } catch (e) {}
+  }
+}
 
 // ── Socket.io 초기화 ─────────────────────────
 function initSocket() {
@@ -137,13 +178,20 @@ function getOrCreatePeer(targetId) {
   };
 
   // 상대방 오디오 스트림 수신
+  // iOS Safari 대응: playsinline 필수, autoplay 속성 + 명시적 play() 호출
   pc.ontrack = ({ streams }) => {
-    const audio = new Audio();
+    let audio = document.querySelector(`audio[data-uid="${targetId}"]`);
+    if (!audio) {
+      audio = document.createElement('audio');
+      audio.setAttribute('playsinline', '');  // iOS Safari 필수
+      audio.setAttribute('autoplay', '');
+      audio.dataset.uid = targetId;
+      document.body.appendChild(audio);
+    }
     audio.srcObject = streams[0];
-    audio.autoplay = true;
     audio.muted = spkMuted;
-    audio.dataset.uid = targetId;
-    document.body.appendChild(audio);
+    // iOS는 autoplay만으로 재생 안 됨 → 명시적 play() 필요
+    audio.play().catch(e => console.warn('오디오 재생 실패:', e));
   };
 
   pc.onconnectionstatechange = () => {
@@ -173,6 +221,7 @@ async function createRoom() {
   const roomName = document.getElementById('room-name-input').value.trim();
   if (!userName) return showError('이름을 입력해주세요!');
 
+  unlockAudio(); // iOS 오디오 잠금 해제 (버튼 클릭 시점에 호출 필수)
   await initMic();
   initSocket();
 
@@ -196,6 +245,7 @@ async function joinRoom() {
   if (!userName) return showError('이름을 입력해주세요!');
   if (!roomId)   return showError('방 코드를 입력해주세요!');
 
+  unlockAudio(); // iOS 오디오 잠금 해제 (버튼 클릭 시점에 호출 필수)
   await initMic();
   initSocket();
 
@@ -213,6 +263,12 @@ async function joinRoom() {
 
 // ── 마이크 초기화 ────────────────────────────
 async function initMic() {
+  // HTTP 환경에서는 navigator.mediaDevices 자체가 없음 (iOS/모바일 보안 정책)
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError('마이크 사용 불가 😢 HTTPS로 접속해야 음성채팅이 돼요!');
+    localStream = null;
+    return;
+  }
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     console.log('🎤 마이크 허용됨');
@@ -273,7 +329,10 @@ function toggleMic() {
 // ── 스피커 토글 ──────────────────────────────
 function toggleSpk() {
   spkMuted = !spkMuted;
-  document.querySelectorAll('audio[data-uid]').forEach(a => a.muted = spkMuted);
+  document.querySelectorAll('audio[data-uid]').forEach(a => {
+    a.muted = spkMuted;
+    if (!spkMuted) a.play().catch(() => {}); // 음소거 해제 시 재생 재시도
+  });
 
   const ctrl = document.getElementById('spk-ctrl');
   ctrl.textContent = spkMuted ? '🔇' : '🔊';
@@ -357,7 +416,7 @@ function showError(msg) {
   const el = document.getElementById('lobby-error');
   el.textContent = msg;
   el.style.display = 'block';
-  setTimeout(() => el.style.display = 'none', 3000);
+  setTimeout(() => el.style.display = 'none', 5000);
 }
 
 function escHtml(str) {
